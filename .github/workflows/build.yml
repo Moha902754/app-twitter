@@ -163,6 +163,23 @@ jobs:
             main/deps/ffmpeg-kit-next/build
           key: ${{ steps.ffmpeg-key.outputs.key }}
 
+      - name: Patch widget storage
+        run: |
+          cat >> main/deps/zxPluginsInject/upstream/src/SideloadFix.xm <<'ZX'
+
+          @interface NSUserDefaults (zxw)
+          - (id)_initWithSuiteName:(NSString *)suite container:(NSURL *)container;
+          @end
+
+          %hook NSUserDefaults
+          - (id)initWithSuiteName:(NSString *)suite {
+              NSLog(@"[zx] open suite %@, storage %@", suite, getAppGroupPathIfExists().path);
+              if ([suite hasPrefix:@"group"]) return [self _initWithSuiteName:suite container:nil];
+              return %orig;
+          }
+          %end
+          ZX
+
       - name: Build Package
         run: |
           cd ${{ github.workspace }}/main
