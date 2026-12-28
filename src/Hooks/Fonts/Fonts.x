@@ -176,6 +176,35 @@ static void BHTShowInstalledFontsHelp(UIViewController* presenter) {
 
 %end
 
+// Names, handles, post text and counts come from this font group. All its named
+// font getters go through these five builders.
+%hook TFNUIDefaultFontGroup
+
+- (UIFont*)fontOfSize:(CGFloat)size {
+    return BHTReplaceFont(%orig, NO);
+}
+
+- (UIFont*)mediumFontOfSize:(CGFloat)size {
+    return BHTReplaceFont(%orig, NO);
+}
+
+- (UIFont*)boldFontOfSize:(CGFloat)size {
+    return BHTReplaceFont(%orig, YES);
+}
+
+- (UIFont*)heavyFontOfSize:(CGFloat)size {
+    return BHTReplaceFont(%orig, YES);
+}
+
+- (UIFont*)monospacedDigitFontOfSize:(CGFloat)size weight:(CGFloat)weight {
+    UIFont* originalFont = %orig;
+    UIFont* customFont = BHTReplaceFont(originalFont, weight >= UIFontWeightSemibold);
+    return customFont == originalFont ? originalFont
+                                      : ([customFont tfn_withMonospacedDigits] ?: customFont);
+}
+
+%end
+
 // XDSFoundation.Fonts wraps the result of +fontForToken: as a SwiftUI.Font.
 // This catalog hook therefore covers its SwiftUI token getters as well.
 %hook XFontCatalog

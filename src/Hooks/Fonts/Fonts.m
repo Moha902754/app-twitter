@@ -35,6 +35,43 @@ NSArray<NSString*>* BHTAvailableChirpFontNames(BOOL isBold) {
     return names;
 }
 
+// A bold face from the picked regular font's family, used while no bold font is
+// chosen, so bold text doesn't stay in the system font.
+static NSString* BHTBoldFaceForRegular(NSString* regularName) {
+    if (regularName.length == 0) {
+        return nil;
+    }
+    if ([regularName hasPrefix:@"Chirp-"]) {
+        return @"Chirp-Bold";
+    }
+
+    static NSCache<NSString*, NSString*>* cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [NSCache new];
+    });
+    NSString* cached = [cache objectForKey:regularName];
+    if (cached) {
+        return cached.length ? cached : nil;
+    }
+
+    NSString* family = [UIFont fontWithName:regularName size:17.0].familyName ?: regularName;
+    NSString* match = nil;
+    for (NSString* face in [UIFont fontNamesForFamilyName:family]) {
+        UIFontDescriptorSymbolicTraits traits =
+            [UIFont fontWithName:face size:17.0].fontDescriptor.symbolicTraits;
+        if (!(traits & UIFontDescriptorTraitBold) || (traits & UIFontDescriptorTraitItalic)) {
+            continue;
+        }
+        // Prefer the plain Bold face over Heavy, Condensed and similar.
+        if (!match || [face hasSuffix:@"-Bold"]) {
+            match = face;
+        }
+    }
+    [cache setObject:match ?: @"" forKey:regularName];
+    return match;
+}
+
 // The picked font name for a weight, or nil when the user runs Twitter's own.
 NSString* CustomFontName(BOOL isBold) {
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
@@ -42,6 +79,9 @@ NSString* CustomFontName(BOOL isBold) {
         return nil;
     }
     NSString* name = [defaults stringForKey:isBold ? @"bhtwitter_font_2" : @"bhtwitter_font_1"];
+    if (isBold && name.length == 0) {
+        name = BHTBoldFaceForRegular([defaults stringForKey:@"bhtwitter_font_1"]);
+    }
     if ([name hasPrefix:@"Chirp-"]) {
         BHTRegisterChirpFonts();
     }
