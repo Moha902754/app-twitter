@@ -17,6 +17,28 @@ if [[ "$is_tty" -eq 1 ]]; then
   fi
 fi
 
+inject_widget_fix() {
+    local root="$1" appex point bundle count=0
+
+    for appex in "$root"/Payload/Twitter.app/PlugIns/*.appex "$root"/Payload/Twitter.app/Extensions/*.appex; do
+        [[ -f "$appex/Info.plist" ]] || continue
+        point=$(python3 -c 'import plistlib, sys
+print(plistlib.load(open(sys.argv[1], "rb")).get("NSExtension", {}).get("NSExtensionPointIdentifier", ""))' "$appex/Info.plist")
+        [[ "$point" == "com.apple.widgetkit-extension" ]] || continue
+
+        say "Injecting the sideload fix into $(basename "$appex")."
+        # cyan only accepts .app bundles, so rename the extension while injecting.
+        bundle="${appex%.appex}.app"
+        mv "$appex" "$bundle"
+        cyan -i "$bundle" -o "$bundle" --overwrite --ignore-encrypted \
+            -f "$SCRIPT_DIR/.theos/obj/debug/zxPluginsInject.dylib"
+        mv "$bundle" "$appex"
+        count=$((count + 1))
+    done
+
+    [[ "$count" -gt 0 ]] || die "No widget extension found in the IPA."
+}
+
 inject_appex() {
     local ipa
     ipa="$(realpath "$1")"
@@ -39,6 +61,12 @@ inject_appex() {
 
     mkdir -p "$tmp/Payload/Twitter.app/PlugIns"
     cp -R "$appex" "$tmp/Payload/Twitter.app/PlugIns/"
+
+    # Widgets run as their own process, so they need the sideload fix too to read
+    # the app's shared data.
+    if [[ "$MODE" == "sideloaded" && "$NO_SIDELOAD_FIX" == 0 ]]; then
+        inject_widget_fix "$tmp"
+    fi
 
     rm -f "$ipa"
 
