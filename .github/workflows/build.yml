@@ -180,6 +180,29 @@ jobs:
           %end
           ZX
 
+      - name: Add container diagnostics
+        run: |
+          cat >> main/deps/zxPluginsInject/upstream/src/SideloadFix.xm <<'ZXD'
+
+          %ctor {
+              @autoreleasepool {
+                  NSString *proc = [[NSProcessInfo processInfo] processName];
+                  NSURL *base = getAppGroupPathIfExists();
+                  NSLog(@"[zx] DIAG start process=%@ base=%@", proc, base.path);
+                  if (!base) return;
+                  NSFileManager *fm = [[NSFileManager alloc] init];
+                  NSDirectoryEnumerator *en = [fm enumeratorAtPath:base.path];
+                  int n = 0;
+                  for (NSString *rel in en) {
+                      if (n++ >= 150) { NSLog(@"[zx] DIAG truncated"); break; }
+                      if ([[rel pathComponents] count] > 5) { [en skipDescendants]; continue; }
+                      NSLog(@"[zx] DIAG %@ | %@ | %llu", proc, rel, [[en fileAttributes] fileSize]);
+                  }
+                  NSLog(@"[zx] DIAG end process=%@ entries=%d", proc, n);
+              }
+          }
+          ZXD
+
       - name: Build Package
         run: |
           cd ${{ github.workspace }}/main
