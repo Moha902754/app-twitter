@@ -87,6 +87,8 @@ if [[ ! -f "$OPENSSL_PREFIX/lib/libssl.a" ]]; then
         OPENSSL_TARGET="ios64-xcrun"
     else
         OPENSSL_TARGET="ios64-cross"
+        export CROSS_TOP="$(dirname "$SDK")"
+        export CROSS_SDK="$(basename "$SDK")"
         export CC=ios-clang
         export CXX=ios-clang++
         export AR="$AR_BIN"
@@ -96,7 +98,10 @@ if [[ ! -f "$OPENSSL_PREFIX/lib/libssl.a" ]]; then
     ./Configure "$OPENSSL_TARGET" \
         no-shared \
         no-tests \
+        no-apps \
         --prefix="$OPENSSL_PREFIX" \
+        -isysroot "$SDK" \
+        -isystem "$SDK/usr/include" \
         -mios-version-min=15.0
 
     make -j"$JOBS"
