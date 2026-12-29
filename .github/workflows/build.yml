@@ -89,12 +89,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p toolchain_dl theos/toolchain/linux/iphone
-          gh release download --repo theos/toolchain-linux --pattern '*x86_64*.tar*' -D toolchain_dl || gh release download --repo theos/toolchain-linux --pattern '*.tar*' -D toolchain_dl
-          ARCHIVE=$(ls toolchain_dl/*.tar* | head -n1)
-          echo "Extracting $ARCHIVE"
-          tar -xf "$ARCHIVE" -C theos/toolchain/linux/iphone --strip-components=1
+          sudo apt-get install -y libtinfo6 zstd
+          mkdir -p toolchain_dl theos/toolchain
+          gh release download --repo L1ghtmann/llvm-project --pattern 'iOSToolchain-x86_64.tar.xz' -D toolchain_dl
+          tar -xJf toolchain_dl/iOSToolchain-x86_64.tar.xz -C theos/toolchain/
           rm -rf toolchain_dl
+          ls -la theos/toolchain/linux/iphone/bin/clang
 
       - name: Install cyan
         if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
