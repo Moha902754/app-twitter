@@ -83,7 +83,17 @@ if [[ ! -f "$OPENSSL_PREFIX/lib/libssl.a" ]]; then
 
     export IPHONEOS_DEPLOYMENT_TARGET=15.0
 
-    ./Configure ios64-xcrun \
+    if [[ "$(uname)" == "Darwin" ]]; then
+        OPENSSL_TARGET="ios64-xcrun"
+    else
+        OPENSSL_TARGET="ios64-cross"
+        export CC=ios-clang
+        export CXX=ios-clang++
+        export AR="$AR_BIN"
+        export RANLIB="$RANLIB_BIN"
+    fi
+
+    ./Configure "$OPENSSL_TARGET" \
         no-shared \
         no-tests \
         --prefix="$OPENSSL_PREFIX" \
