@@ -87,16 +87,32 @@ jobs:
 
       - name: Update Linux Toolchain for Theos
         run: |
-          API_URL="https://github.com"
-          TOOLCHAIN_URL=$(curl -s "$API_URL" | grep -oE 'https://[^"]+linux-x86_64[^"]+\.tar\.(xz|gz|zst)' | head -n1)
-          if [ -z "$TOOLCHAIN_URL" ]; then
-            TOOLCHAIN_URL=$(curl -s "$API_URL" | grep -oE 'https://[^"]+\.tar\.(xz|gz|zst)' | head -n1)
-          fi
-          echo "Downloading toolchain: $TOOLCHAIN_URL"
-          mkdir -p theos/toolchain/linux/iphone
-          curl -L "$TOOLCHAIN_URL" -o toolchain.tar
-          tar -xf toolchain.tar -C theos/toolchain/linux/iphone --strip-components=1
-          rm -f toolchain.tar
+          python3 - <<'PY_DL'
+          import json, urllib.request, tarfile, os, shutil
+
+          api = "https://" + "https://github.com" + "/repos/theos/toolchain-linux/releases/latest"
+          req = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
+          data = json.loads(urllib.request.urlopen(req).read().decode())
+          assets = data.get("assets", [])
+          url = next((a["browser_download_url"] for a in assets if "x86_64" in a["name"] and ".tar" in a["name"]), None)
+          if not url:
+              url = next((a["browser_download_url"] for a in assets if ".tar" in a["name"]), None)
+          assert url, f"No tar asset found in {assets}"
+          print("Downloading:", url)
+          urllib.request.urlretrieve(url, "toolchain.tar.xz")
+
+          dest = "theos/toolchain/linux/iphone"
+          if os.path.exists(dest):
+              shutil.rmtree(dest)
+          os.makedirs(dest, exist_ok=True)
+          with tarfile.open("toolchain.tar.xz") as tf:
+              tf.extractall("toolchain_tmp")
+          entries = os.listdir("toolchain_tmp")
+          src = os.path.join("toolchain_tmp", entries[0]) if len(entries) == 1 and os.path.isdir(os.path.join("toolchain_tmp", entries[0])) else "toolchain_tmp"
+          for item in os.listdir(src):
+              shutil.move(os.path.join(src, item), os.path.join(dest, item))
+          PY_DL
+          rm -rf toolchain.tar.xz toolchain_tmp
 
       - name: Install cyan
         if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
