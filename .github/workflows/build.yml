@@ -86,33 +86,15 @@ jobs:
           submodules: recursive
 
       - name: Update Linux Toolchain for Theos
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY_DL'
-          import json, urllib.request, tarfile, os, shutil
-
-          api = "https://" + "https://github.com" + "/repos/theos/toolchain-linux/releases/latest"
-          req = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
-          data = json.loads(urllib.request.urlopen(req).read().decode())
-          assets = data.get("assets", [])
-          url = next((a["browser_download_url"] for a in assets if "x86_64" in a["name"] and ".tar" in a["name"]), None)
-          if not url:
-              url = next((a["browser_download_url"] for a in assets if ".tar" in a["name"]), None)
-          assert url, f"No tar asset found in {assets}"
-          print("Downloading:", url)
-          urllib.request.urlretrieve(url, "toolchain.tar.xz")
-
-          dest = "theos/toolchain/linux/iphone"
-          if os.path.exists(dest):
-              shutil.rmtree(dest)
-          os.makedirs(dest, exist_ok=True)
-          with tarfile.open("toolchain.tar.xz") as tf:
-              tf.extractall("toolchain_tmp")
-          entries = os.listdir("toolchain_tmp")
-          src = os.path.join("toolchain_tmp", entries[0]) if len(entries) == 1 and os.path.isdir(os.path.join("toolchain_tmp", entries[0])) else "toolchain_tmp"
-          for item in os.listdir(src):
-              shutil.move(os.path.join(src, item), os.path.join(dest, item))
-          PY_DL
-          rm -rf toolchain.tar.xz toolchain_tmp
+          mkdir -p toolchain_dl theos/toolchain/linux/iphone
+          gh release download --repo theos/toolchain-linux --pattern '*x86_64*.tar*' -D toolchain_dl || gh release download --repo theos/toolchain-linux --pattern '*.tar*' -D toolchain_dl
+          ARCHIVE=$(ls toolchain_dl/*.tar* | head -n1)
+          echo "Extracting $ARCHIVE"
+          tar -xf "$ARCHIVE" -C theos/toolchain/linux/iphone --strip-components=1
+          rm -rf toolchain_dl
 
       - name: Install cyan
         if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
