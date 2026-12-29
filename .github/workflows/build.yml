@@ -60,7 +60,7 @@ concurrency:
 jobs:
   build:
     name: Build Tweak
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
     permissions:
       contents: write
 
@@ -73,11 +73,9 @@ jobs:
           submodules: recursive
 
       - name: Install Dependencies
-        run: brew install make dpkg ldid
-
-      - name: Add GNU Make to PATH
         run: |
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot dpkg-dev clang lld perl libxml2-utils python3-venv python3-pip cmake nasm pkg-config unzip wget curl git
 
       - name: Download Theos
         uses: actions/checkout@v6
@@ -86,6 +84,19 @@ jobs:
           ref: master
           path: theos
           submodules: recursive
+
+      - name: Update Linux Toolchain for Theos
+        run: |
+          API_URL="https://github.com"
+          TOOLCHAIN_URL=$(curl -s "$API_URL" | grep -oE 'https://[^"]+linux-x86_64[^"]+\.tar\.(xz|gz|zst)' | head -n1)
+          if [ -z "$TOOLCHAIN_URL" ]; then
+            TOOLCHAIN_URL=$(curl -s "$API_URL" | grep -oE 'https://[^"]+\.tar\.(xz|gz|zst)' | head -n1)
+          fi
+          echo "Downloading toolchain: $TOOLCHAIN_URL"
+          mkdir -p theos/toolchain/linux/iphone
+          curl -L "$TOOLCHAIN_URL" -o toolchain.tar
+          tar -xf toolchain.tar -C theos/toolchain/linux/iphone --strip-components=1
+          rm -f toolchain.tar
 
       - name: Install cyan
         if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
@@ -153,7 +164,7 @@ jobs:
       - name: Compute ffmpeg Cache Key
         id: ffmpeg-key
         run: |
-          echo "key=ffmpeg-stack-sdk$(xcrun --sdk iphoneos --show-sdk-version)-$(git -C main rev-parse --short HEAD:deps/ffmpeg-kit-next/upstream)-${{ hashFiles('main/deps/ffmpeg-kit-next/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=ffmpeg-stack-linux-sdk${{ inputs.sdk_version }}-$(git -C main rev-parse --short HEAD:deps/ffmpeg-kit-next/upstream)-${{ hashFiles('main/deps/ffmpeg-kit-next/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: ffmpeg Stack Caching
         uses: actions/cache@v6
@@ -206,7 +217,7 @@ jobs:
       - name: Build Package
         run: |
           cd ${{ github.workspace }}/main
-          sed -i '' "s/^TARGET.*$/TARGET := iphone:clang:${{ inputs.sdk_version }}:${{ inputs.target_version }}/" Makefile
+          sed -i "s/^TARGET.*$/TARGET := iphone:clang:${{ inputs.sdk_version }}:${{ inputs.target_version }}/" Makefile
           ./build.sh --${{ inputs.deploy_format }}
         env:
           THEOS: ${{ github.workspace }}/theos
