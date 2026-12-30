@@ -34,11 +34,9 @@ else
     SDK="${SDK:-$(ls -d "$THEOS"/sdks/iPhoneOS*.sdk 2>/dev/null | sort -V | tail -1)}"
     CC_BIN="$TOOLCHAIN/clang"
     CXX_BIN="$TOOLCHAIN/clang++"
-    ln -sf "$TOOLCHAIN/llvm-ranlib" "$TOOLCHAIN/aarch64-apple-darwin14-ranlib" 2>/dev/null || true
-    ln -sf "$TOOLCHAIN/llvm-ranlib" "$TOOLCHAIN/arm64-apple-darwin14-ranlib" 2>/dev/null || true
-    AR_BIN="$TOOLCHAIN/llvm-ar"
-    RANLIB_BIN="$TOOLCHAIN/llvm-ranlib"
-    NM_BIN="$TOOLCHAIN/llvm-nm"
+    AR_BIN="$TOOLCHAIN/ar"
+    RANLIB_BIN="$TOOLCHAIN/ranlib"
+    NM_BIN="$TOOLCHAIN/nm"
 fi
 
 if [[ "$(uname)" == "Darwin" && "$SDK" != */iPhoneOS*.sdk ]]; then
@@ -85,25 +83,10 @@ if [[ ! -f "$OPENSSL_PREFIX/lib/libssl.a" ]]; then
 
     export IPHONEOS_DEPLOYMENT_TARGET=15.0
 
-    if [[ "$(uname)" == "Darwin" ]]; then
-        OPENSSL_TARGET="ios64-xcrun"
-    else
-        OPENSSL_TARGET="ios64-cross"
-        export CROSS_TOP="$(dirname "$SDK")"
-        export CROSS_SDK="$(basename "$SDK")"
-        export CC=ios-clang
-        export CXX=ios-clang++
-        export AR="$AR_BIN"
-        export RANLIB="$RANLIB_BIN"
-    fi
-
-    ./Configure "$OPENSSL_TARGET" \
+    ./Configure ios64-xcrun \
         no-shared \
         no-tests \
-        no-apps \
         --prefix="$OPENSSL_PREFIX" \
-        -isysroot "$SDK" \
-        -isystem "$SDK/usr/include" \
         -mios-version-min=15.0
 
     make -j"$JOBS"
