@@ -34,9 +34,11 @@ else
     SDK="${SDK:-$(ls -d "$THEOS"/sdks/iPhoneOS*.sdk 2>/dev/null | sort -V | tail -1)}"
     CC_BIN="$TOOLCHAIN/clang"
     CXX_BIN="$TOOLCHAIN/clang++"
-    AR_BIN="$TOOLCHAIN/ar"
-    RANLIB_BIN="$TOOLCHAIN/ranlib"
-    NM_BIN="$TOOLCHAIN/nm"
+    ln -sf "$TOOLCHAIN/llvm-ranlib" "$TOOLCHAIN/aarch64-apple-darwin14-ranlib" 2>/dev/null || true
+    ln -sf "$TOOLCHAIN/llvm-ranlib" "$TOOLCHAIN/arm64-apple-darwin14-ranlib" 2>/dev/null || true
+    AR_BIN="$TOOLCHAIN/llvm-ar"
+    RANLIB_BIN="$TOOLCHAIN/llvm-ranlib"
+    NM_BIN="$TOOLCHAIN/llvm-nm"
 fi
 
 if [[ "$(uname)" == "Darwin" && "$SDK" != */iPhoneOS*.sdk ]]; then
