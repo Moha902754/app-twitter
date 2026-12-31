@@ -184,22 +184,188 @@ jobs:
         run: |
           cat >> main/deps/zxPluginsInject/upstream/src/SideloadFix.xm <<'ZXD'
 
-          %ctor {
+          #import <dlfcn.h>
+          #import <objc/runtime.h>
+
+          static void zxSay(NSString *msg) {
+              NSUInteger n = [msg length], i = 0;
+              if (n == 0) { NSLog(@"[zx] DIAG2 (empty)"); return; }
+              while (i < n) {
+                  NSUInteger len = MIN((NSUInteger)700, n - i);
+                  NSLog(@"[zx] DIAG2 %@", [msg substringWithRange:NSMakeRange(i, len)]);
+                  i += len;
+              }
+          }
+
+          static NSString *zxProc(void) {
+              return [[NSProcessInfo processInfo] processName];
+          }
+
+          static BOOL zxIsApp(void) {
+              return [[[[NSBundle mainBundle] bundlePath] pathExtension] isEqualToString:@"app"];
+          }
+
+          static void zxList(NSString *root, NSString *proc, int cap) {
+              NSFileManager *fm = [[NSFileManager alloc] init];
+              NSDirectoryEnumerator *en = [fm enumeratorAtPath:root];
+              int n = 0;
+              for (NSString *rel in en) {
+                  if (n++ >= cap) { NSLog(@"[zx] DIAG2 truncated"); break; }
+                  NSDictionary *at = [en fileAttributes];
+                  NSLog(@"[zx] DIAG2 %@ | %@ | %llu | %@", proc, rel, [at fileSize], [at fileModificationDate]);
+              }
+              NSLog(@"[zx] DIAG2 %@ listed %d entries under %@", proc, n, root);
+          }
+
+          static NSString *zxShape(id v) {
+              if ([v isKindOfClass:[NSData class]]) return [NSString stringWithFormat:@"data(%lu)", (unsigned long)[(NSData *)v length]];
+              if ([v isKindOfClass:[NSString class]]) return [NSString stringWithFormat:@"string(%lu)", (unsigned long)[(NSString *)v length]];
+              if ([v isKindOfClass:[NSArray class]]) return [NSString stringWithFormat:@"array(%lu)", (unsigned long)[(NSArray *)v count]];
+              if ([v isKindOfClass:[NSDictionary class]]) return [NSString stringWithFormat:@"dict(%lu)", (unsigned long)[(NSDictionary *)v count]];
+              return NSStringFromClass([v class]);
+          }
+
+          static void zxDefaults(NSString *proc, NSString *label, NSUserDefaults *ud) {
+              NSDictionary *all = [ud dictionaryRepresentation];
+              NSArray *keys = [[all allKeys] sortedArrayUsingSelector:@selector(compare:)];
+              NSMutableArray *names = [NSMutableArray array];
+              NSMutableArray *hot = [NSMutableArray array];
+              for (NSString *k in keys) {
+                  if ([names count] < 200) [names addObject:k];
+                  NSString *l = [k lowercaseString];
+                  if ([l containsString:@"account"] || [l containsString:@"badge"] || [l containsString:@"token"] ||
+                      [l containsString:@"notif"] || [l containsString:@"widget"] || [l containsString:@"session"] ||
+                      [l containsString:@"auth"] || [l containsString:@"user"]) {
+                      [hot addObject:[NSString stringWithFormat:@"%@=%@", k, zxShape([all objectForKey:k])]];
+                  }
+              }
+              zxSay([NSString stringWithFormat:@"%@ defaults[%@] keys (%lu): %@", proc, label, (unsigned long)[keys count], [names componentsJoinedByString:@", "]]);
+              zxSay([NSString stringWithFormat:@"%@ defaults[%@] interesting: %@", proc, label, [hot componentsJoinedByString:@", "]]);
+          }
+
+          typedef int (*zxSecCopyFn)(CFDictionaryRef, CFTypeRef *);
+
+          static void zxKeychain(NSString *proc) {
+              zxSecCopyFn fn = (zxSecCopyFn)dlsym(RTLD_DEFAULT, "SecItemCopyMatching");
+              if (!fn) { zxSay(@"keychain: SecItemCopyMatching not found"); return; }
+              NSArray *classes = @[@"genp", @"inet"];
+              for (NSString *cls in classes) {
+                  NSDictionary *q = @{@"class": cls, @"m_Limit": @"m_LimitAll", @"r_Attributes": @YES};
+                  CFTypeRef res = NULL;
+                  int st = fn((__bridge CFDictionaryRef)q, &res);
+                  NSArray *arr = res ? (NSArray *)CFBridgingRelease(res) : nil;
+                  zxSay([NSString stringWithFormat:@"%@ keychain class=%@ status=%d count=%lu", proc, cls, st, (unsigned long)[arr count]]);
+                  int k = 0;
+                  for (NSDictionary *d in arr) {
+                      if (k++ >= 40) break;
+                      zxSay([NSString stringWithFormat:@"%@ kc %@ | agrp=%@ | svce=%@ | acctlen=%lu", proc, cls, [d objectForKey:@"agrp"], [d objectForKey:@"svce"], (unsigned long)[[[d objectForKey:@"acct"] description] length]]);
+                  }
+              }
+          }
+
+          static void zxOwn(NSString *proc) {
+              NSString *home = NSHomeDirectory();
+              zxSay([NSString stringWithFormat:@"%@ home=%@", proc, home]);
+              NSArray *subs = @[@"Library/Preferences", @"Library/Application Support", @"Documents"];
+              for (NSString *sub in subs) {
+                  NSString *dir = [home stringByAppendingPathComponent:sub];
+                  NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil];
+                  zxSay([NSString stringWithFormat:@"%@ own %@ (%lu): %@", proc, sub, (unsigned long)[items count], [items componentsJoinedByString:@", "]]);
+              }
+          }
+
+          static void zxClasses(NSString *proc) {
+              NSString *exe = [[NSBundle mainBundle] executablePath];
+              if (!exe) return;
+              unsigned int cnt = 0;
+              const char **names = objc_copyClassNamesForImage([exe fileSystemRepresentation], &cnt);
+              zxSay([NSString stringWithFormat:@"%@ image classes: %u", proc, cnt]);
+              NSMutableArray *hit = [NSMutableArray array];
+              for (unsigned int i = 0; i < cnt && [hit count] < 150; i++) {
+                  NSString *n = [NSString stringWithUTF8String:names[i]];
+                  if (!n) continue;
+                  NSString *l = [n lowercaseString];
+                  if ([l containsString:@"badge"] || [l containsString:@"account"] || [l containsString:@"shared"] ||
+                      [l containsString:@"container"] || [l containsString:@"keychain"] || [l containsString:@"notification"]) {
+                      [hit addObject:n];
+                  }
+              }
+              if (names) free(names);
+              zxSay([NSString stringWithFormat:@"%@ matching classes (%lu): %@", proc, (unsigned long)[hit count], [hit componentsJoinedByString:@"; "]]);
+          }
+
+          static void zxPush(NSString *when) {
+              id app = [NSClassFromString(@"UIApplication") performSelector:NSSelectorFromString(@"sharedApplication")];
+              zxSay([NSString stringWithFormat:@"push %@ registeredForRemote=%@", when, [app valueForKey:@"registeredForRemoteNotifications"]]);
+              id center = [NSClassFromString(@"UNUserNotificationCenter") performSelector:NSSelectorFromString(@"currentNotificationCenter")];
+              void (^cb)(id) = ^(id s) {
+                  zxSay([NSString stringWithFormat:@"push settings auth=%@ alert=%@ badge=%@ lock=%@ center=%@",
+                         [s valueForKey:@"authorizationStatus"], [s valueForKey:@"alertSetting"], [s valueForKey:@"badgeSetting"],
+                         [s valueForKey:@"lockScreenSetting"], [s valueForKey:@"notificationCenterSetting"]]);
+              };
+              id cbc = [cb copy];
+              [center performSelector:NSSelectorFromString(@"getNotificationSettingsWithCompletionHandler:") withObject:cbc];
+          }
+
+          static void zxDump(NSString *when) {
               @autoreleasepool {
-                  NSString *proc = [[NSProcessInfo processInfo] processName];
+                  NSString *proc = zxProc();
                   NSURL *base = getAppGroupPathIfExists();
-                  NSLog(@"[zx] DIAG start process=%@ base=%@", proc, base.path);
+                  zxSay([NSString stringWithFormat:@"==== %@ process=%@ base=%@", when, proc, base.path]);
                   if (!base) return;
                   NSFileManager *fm = [[NSFileManager alloc] init];
-                  NSDirectoryEnumerator *en = [fm enumeratorAtPath:base.path];
-                  int n = 0;
-                  for (NSString *rel in en) {
-                      if (n++ >= 150) { NSLog(@"[zx] DIAG truncated"); break; }
-                      if ([[rel pathComponents] count] > 5) { [en skipDescendants]; continue; }
-                      NSLog(@"[zx] DIAG %@ | %@ | %llu", proc, rel, [[en fileAttributes] fileSize]);
-                  }
-                  NSLog(@"[zx] DIAG end process=%@ entries=%d", proc, n);
+                  NSArray *top = [fm contentsOfDirectoryAtPath:base.path error:nil];
+                  zxSay([NSString stringWithFormat:@"top-level (%lu): %@", (unsigned long)[top count], [top componentsJoinedByString:@", "]]);
+                  zxList([base.path stringByAppendingPathComponent:@"group.com.atebits.Tweetie2"], proc, 200);
+                  NSUserDefaults *ud = [[NSUserDefaults alloc] initWithSuiteName:@"group.com.atebits.Tweetie2"];
+                  zxDefaults(proc, @"group.com.atebits.Tweetie2", ud);
               }
+          }
+
+          static __thread BOOL zxBusy = NO;
+
+          %hook NSData
+          + (id)dataWithContentsOfFile:(NSString *)path {
+              if (!zxBusy && [path containsString:@"Tweetie2"]) {
+                  zxBusy = YES;
+                  NSLog(@"[zx] DIAG2 read %@ -> %@", path, [[NSFileManager defaultManager] fileExistsAtPath:path] ? @"exists" : @"MISSING");
+                  zxBusy = NO;
+              }
+              return %orig;
+          }
+          %end
+
+          %hook NSFileManager
+          - (NSData *)contentsAtPath:(NSString *)path {
+              if (!zxBusy && [path containsString:@"Tweetie2"]) {
+                  zxBusy = YES;
+                  NSLog(@"[zx] DIAG2 contentsAtPath %@", path);
+                  zxBusy = NO;
+              }
+              return %orig;
+          }
+          %end
+
+          %ctor {
+              NSString *proc = zxProc();
+              zxDump(@"boot");
+              zxKeychain(proc);
+              zxOwn(proc);
+              zxDefaults(proc, @"standard", [NSUserDefaults standardUserDefaults]);
+              if (!zxIsApp()) zxClasses(proc);
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                  if (zxIsApp()) zxPush(@"+5s");
+              });
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                  zxDump(@"+20s");
+                  zxKeychain(zxProc());
+                  if (zxIsApp()) zxPush(@"+20s");
+              });
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 75 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                  zxDump(@"+75s");
+                  zxKeychain(zxProc());
+                  zxDefaults(zxProc(), @"standard", [NSUserDefaults standardUserDefaults]);
+              });
           }
           ZXD
 
