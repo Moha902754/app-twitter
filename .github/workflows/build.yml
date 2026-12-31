@@ -294,18 +294,26 @@ jobs:
               zxSay([NSString stringWithFormat:@"%@ matching classes (%lu): %@", proc, (unsigned long)[hit count], [hit componentsJoinedByString:@"; "]]);
           }
 
-          static void zxPush(NSString *when) {
-              id app = [NSClassFromString(@"UIApplication") performSelector:NSSelectorFromString(@"sharedApplication")];
-              zxSay([NSString stringWithFormat:@"push %@ registeredForRemote=%@", when, [app valueForKey:@"registeredForRemoteNotifications"]]);
-              id center = [NSClassFromString(@"UNUserNotificationCenter") performSelector:NSSelectorFromString(@"currentNotificationCenter")];
+          #import <objc/message.h>
+
+          static void zxPush2(NSString *when) {
+              Class appCls = NSClassFromString(@"UIApplication");
+              if (appCls) {
+                  id app = ((id (*)(id, SEL))objc_msgSend)((id)appCls, NSSelectorFromString(@"sharedApplication"));
+                  zxSay([NSString stringWithFormat:@"push %@ registeredForRemote=%@", when, [app valueForKey:@"registeredForRemoteNotifications"]]);
+              }
+              Class unCls = NSClassFromString(@"UNUserNotificationCenter");
+              if (!unCls) return;
+              id center = ((id (*)(id, SEL))objc_msgSend)((id)unCls, NSSelectorFromString(@"currentNotificationCenter"));
               void (^cb)(id) = ^(id s) {
                   zxSay([NSString stringWithFormat:@"push settings auth=%@ alert=%@ badge=%@ lock=%@ center=%@",
                          [s valueForKey:@"authorizationStatus"], [s valueForKey:@"alertSetting"], [s valueForKey:@"badgeSetting"],
                          [s valueForKey:@"lockScreenSetting"], [s valueForKey:@"notificationCenterSetting"]]);
               };
               id cbc = [cb copy];
-              [center performSelector:NSSelectorFromString(@"getNotificationSettingsWithCompletionHandler:") withObject:cbc];
+              ((void (*)(id, SEL, id))objc_msgSend)(center, NSSelectorFromString(@"getNotificationSettingsWithCompletionHandler:"), cbc);
           }
+          #define zxPush zxPush2
 
           static void zxDump(NSString *when) {
               @autoreleasepool {
