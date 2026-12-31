@@ -163,6 +163,12 @@ jobs:
             main/deps/ffmpeg-kit-next/build
           key: ${{ steps.ffmpeg-key.outputs.key }}
 
+      - name: Install scar for Intel
+        if: runner.arch == 'X64'
+        run: |
+          cargo install --git https://github.com/theacrat/scar --tag v0.1.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - name: Patch widget storage
         run: |
           cat >> main/deps/zxPluginsInject/upstream/src/SideloadFix.xm <<'ZX'
@@ -385,6 +391,14 @@ jobs:
         env:
           THEOS: ${{ github.workspace }}/theos
           BUILD_DIR: ${{ github.workspace }}/ffmpeg-build
+
+      - name: Save ffmpeg cache early
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ffmpeg-build
+            main/deps/ffmpeg-kit-next/build
+          key: ${{ steps.ffmpeg-key.outputs.key }}
 
       - name: Rebrand IPA
         if: (inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore') && (inputs.twitter_branding || inputs.resource_pack_url != '')
