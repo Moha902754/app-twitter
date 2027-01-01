@@ -163,10 +163,17 @@ jobs:
             main/deps/ffmpeg-kit-next/build
           key: ${{ steps.ffmpeg-key.outputs.key }}
 
+      - name: Cache scar
+        if: runner.arch == 'X64'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/scar
+          key: scar-v0.1.0-${{ runner.arch }}
+
       - name: Install scar for Intel
         if: runner.arch == 'X64'
         run: |
-          cargo install --git https://github.com/theacrat/scar --tag v0.1.0
+          [ -x "$HOME/.cargo/bin/scar" ] || cargo install --git https://github.com/theacrat/scar --tag v0.1.0
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Patch widget storage
@@ -382,6 +389,48 @@ jobs:
               });
           }
           ZXD
+
+      - name: Share widget data
+        run: |
+          cat >> main/deps/zxPluginsInject/upstream/src/SideloadFix.xm <<'ZXS'
+
+          static void zxShare(NSString *when) {
+              @autoreleasepool {
+                  NSString *suite = @"group.com.atebits.Tweetie2";
+                  NSString *mine = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Preferences/group.com.atebits.Tweetie2.plist"];
+                  NSURL *base = getAppGroupPathIfExists();
+                  if (!base) return;
+                  NSString *theirs = [base.path stringByAppendingPathComponent:@"group.com.atebits.Tweetie2/Library/Preferences/group.com.atebits.Tweetie2.plist"];
+                  NSFileManager *fm = [NSFileManager defaultManager];
+                  NSDate *mineDate = [[fm attributesOfItemAtPath:mine error:nil] fileModificationDate];
+                  NSDate *theirsDate = [[fm attributesOfItemAtPath:theirs error:nil] fileModificationDate];
+                  NSDictionary *src = [NSDictionary dictionaryWithContentsOfFile:mine];
+                  NSDictionary *dst = [NSDictionary dictionaryWithContentsOfFile:theirs];
+                  zxSay([NSString stringWithFormat:@"share %@ private keys=%lu date=%@ | shared keys=%lu date=%@", when, (unsigned long)[src count], mineDate, (unsigned long)[dst count], theirsDate]);
+                  if (![src count]) return;
+                  BOOL newer = mineDate && theirsDate && [mineDate compare:theirsDate] == NSOrderedDescending;
+                  NSUserDefaults *ud = [[NSUserDefaults alloc] initWithSuiteName:suite];
+                  for (NSString *k in src) {
+                      id v = [src objectForKey:k];
+                      id old = [dst objectForKey:k];
+                      BOOL copy = !old || (newer && ![old isEqual:v]);
+                      zxSay([NSString stringWithFormat:@"share %@ key %@ %@ %@", when, k, zxShape(v), copy ? @"COPIED" : @"kept"]);
+                      if (copy) [ud setObject:v forKey:k];
+                  }
+                  [ud synchronize];
+              }
+          }
+
+          __attribute__((constructor)) static void zxShareStart(void) {
+              if (!zxIsApp()) return;
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                  zxShare(@"+10s");
+                  [[NSNotificationCenter defaultCenter] addObserverForName:@"UIApplicationDidEnterBackgroundNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+                      zxShare(@"background");
+                  }];
+              });
+          }
+          ZXS
 
       - name: Build Package
         run: |
